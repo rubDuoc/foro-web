@@ -14,6 +14,9 @@
       <button type="button" class="btn-close" aria-label="Cerrar" (click)="mensaje.set('')"></button>
     </div>
   }
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">{{ error() }}</div>
+  }
 
   <div class="table-responsive tarjeta card">
     <table class="table table-hover align-middle mb-0">

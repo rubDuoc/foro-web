@@ -53,7 +53,8 @@
               <span>{{ comentario.fechaCreacion | date: 'dd-MM-yyyy HH:mm' }}</span>
             </div>
             @if (editandoId() === comentario.id) {
-              <textarea class="form-control mb-2" rows="3" [formControl]="comentarioEditado"
+              <label class="visually-hidden" for="comentario-editado">Editar comentario</label>
+              <textarea id="comentario-editado" class="form-control mb-2" rows="3" [formControl]="comentarioEditado"
                         [class.is-invalid]="comentarioEditado.invalid && comentarioEditado.touched"></textarea>
               <div class="invalid-feedback d-block" [hidden]="!(comentarioEditado.invalid && comentarioEditado.touched)">
                 El comentario debe tener entre 3 y 1000 caracteres.
@@ -110,7 +111,8 @@
           <div class="tarjeta card p-3 mb-3 border border-danger-subtle">
             <h2 class="h5"><i class="bi bi-flag text-danger"></i> Reportar {{ objetivo.tipo === 'TEMA' ? 'tema' : 'comentario' }}</h2>
             <p class="small text-muted">Indica qué norma del foro incumple. Un administrador lo revisará.</p>
-            <textarea class="form-control" rows="3" maxlength="300" [formControl]="motivoReporte"
+            <label class="visually-hidden" for="motivo-reporte">Motivo del reporte</label>
+            <textarea id="motivo-reporte" class="form-control" rows="3" maxlength="300" [formControl]="motivoReporte"
                       [class.is-invalid]="motivoReporte.invalid && motivoReporte.touched"
                       placeholder="Ej: contiene spam o lenguaje ofensivo"></textarea>
             <div class="invalid-feedback">El motivo debe tener entre 10 y 300 caracteres.</div>

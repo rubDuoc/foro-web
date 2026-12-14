@@ -2,11 +2,14 @@ import { AsyncPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { Observable } from 'rxjs';
+
 import { Categoria } from '../../../models/foro.models';
+import { mensajeError } from '../../../services/api-error';
 import { ForoService } from '../../../services/foro.service';
 import { sinEspaciosVacios } from '../../../validators/foro.validators';
 
-// CONTROLADOR (MVC): gestion de categorias (solo ADMIN, igual que en forum-service)
+// CONTROLADOR (MVC): gestion de categorias en forum-service (solo ADMIN)
 @Component({
   selector: 'app-categorias',
   imports: [AsyncPipe, ReactiveFormsModule],
@@ -21,17 +24,14 @@ export class Categorias {
   protected readonly mensaje = signal('');
   protected readonly error = signal('');
 
-  protected readonly iconos = ['bi-cpu', 'bi-controller', 'bi-trophy', 'bi-music-note-beamed', 'bi-film', 'bi-book', 'bi-camera', 'bi-globe'];
-
   protected readonly form = this.fb.nonNullable.group({
     nombre: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(50), sinEspaciosVacios]],
     descripcion: ['', [Validators.maxLength(255)]],
-    icono: ['bi-book', [Validators.required]],
   });
 
   editar(categoria: Categoria): void {
     this.editandoId.set(categoria.id);
-    this.form.setValue({ nombre: categoria.nombre, descripcion: categoria.descripcion, icono: categoria.icono });
+    this.form.setValue({ nombre: categoria.nombre, descripcion: categoria.descripcion });
   }
 
   cancelar(): void {
@@ -44,16 +44,13 @@ export class Categorias {
       this.form.markAllAsTouched();
       return;
     }
-    this.ejecutar(() => this.foro.guardarCategoria(this.form.getRawValue(), this.editandoId() ?? undefined),
-      this.editandoId() ? 'Categoría actualizada' : 'Categoría creada');
-    if (!this.error()) {
-      this.cancelar();
-    }
+    this.ejecutar(this.foro.guardarCategoria(this.form.getRawValue(), this.editandoId() ?? undefined),
+      this.editandoId() ? 'Categoría actualizada' : 'Categoría creada', () => this.cancelar());
   }
 
   eliminar(categoria: Categoria): void {
     if (confirm(`¿Eliminar la categoría ${categoria.nombre}?`)) {
-      this.ejecutar(() => this.foro.eliminarCategoria(categoria.id), 'Categoría eliminada');
+      this.ejecutar(this.foro.eliminarCategoria(categoria.id), 'Categoría eliminada');
     }
   }
 
@@ -62,14 +59,15 @@ export class Categorias {
     return !!control && control.invalid && control.touched;
   }
 
-  private ejecutar(accion: () => void, exito: string): void {
+  private ejecutar(peticion: Observable<unknown>, exito: string, alTerminar?: () => void): void {
     this.mensaje.set('');
     this.error.set('');
-    try {
-      accion();
-      this.mensaje.set(exito);
-    } catch (e) {
-      this.error.set((e as Error).message);
-    }
+    peticion.subscribe({
+      next: () => {
+        this.mensaje.set(exito);
+        alTerminar?.();
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 }

@@ -3,10 +3,11 @@ import { Component, OnInit, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
+import { mensajeError } from '../../services/api-error';
 import { ForoService } from '../../services/foro.service';
 import { sinEspaciosVacios } from '../../validators/foro.validators';
 
-// CONTROLADOR (MVC): publicar un tema nuevo o editar uno existente (solo el autor o un ADMIN)
+// CONTROLADOR (MVC): publicar un tema nuevo o editar uno existente (solo el autor o un ADMIN) en forum-service
 @Component({
   selector: 'app-tema-form',
   imports: [AsyncPipe, ReactiveFormsModule, RouterLink],
@@ -36,15 +37,18 @@ export class TemaForm implements OnInit {
     if (!this.esEdicion) {
       return;
     }
-    const tema = this.foro.tema(Number(this.id()));
-    if (!tema) {
-      this.error.set('El tema no existe');
-    } else if (!this.foro.puedeModificar(tema.usuarioId)) {
-      this.error.set('Solo el autor o un administrador puede editar este tema');
-      this.form.disable();
-    } else {
-      this.form.setValue({ titulo: tema.titulo, categoriaId: tema.categoriaId, contenido: tema.contenido });
-    }
+    // GET /api/temas/{id}: se cargan los datos actuales del tema
+    this.foro.obtenerTema(Number(this.id())).subscribe({
+      next: (tema) => {
+        if (this.foro.puedeModificar(tema.usuarioId)) {
+          this.form.setValue({ titulo: tema.titulo, categoriaId: tema.categoriaId, contenido: tema.contenido });
+        } else {
+          this.error.set('Solo el autor o un administrador puede editar este tema');
+          this.form.disable();
+        }
+      },
+      error: (e) => this.error.set(e?.status === 404 ? 'El tema no existe' : mensajeError(e)),
+    });
   }
 
   guardar(): void {
@@ -52,16 +56,12 @@ export class TemaForm implements OnInit {
       this.form.markAllAsTouched();
       return;
     }
-    try {
-      const datos = this.form.getRawValue();
-      const id = this.esEdicion ? Number(this.id()) : this.foro.publicarTema(datos).id;
-      if (this.esEdicion) {
-        this.foro.editarTema(id, datos);
-      }
-      this.router.navigate(['/temas', id]);
-    } catch (e) {
-      this.error.set((e as Error).message);
-    }
+    const datos = this.form.getRawValue();
+    const peticion = this.esEdicion ? this.foro.editarTema(Number(this.id()), datos) : this.foro.publicarTema(datos);
+    peticion.subscribe({
+      next: (tema) => this.router.navigate(['/temas', tema.id]),
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 
   invalido(campo: string): boolean {

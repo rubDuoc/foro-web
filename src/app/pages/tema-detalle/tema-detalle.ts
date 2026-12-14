@@ -3,9 +3,10 @@ import { Component, inject, input, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { Observable, combineLatest, map, switchMap } from 'rxjs';
 
 import { TipoContenido } from '../../models/foro.models';
+import { mensajeError } from '../../services/api-error';
 import { AuthService } from '../../services/auth.service';
 import { ForoService } from '../../services/foro.service';
 import { ModeracionService } from '../../services/moderacion.service';
@@ -57,8 +58,7 @@ export class TemaDetalle {
       this.nuevoComentario.markAsTouched();
       return;
     }
-    this.ejecutar(() => this.foro.comentar(temaId, this.nuevoComentario.value), 'Comentario publicado');
-    this.nuevoComentario.reset();
+    this.ejecutar(this.foro.comentar(temaId, this.nuevoComentario.value), 'Comentario publicado', () => this.nuevoComentario.reset());
   }
 
   editarComentario(id: number, contenido: string): void {
@@ -71,22 +71,18 @@ export class TemaDetalle {
       this.comentarioEditado.markAsTouched();
       return;
     }
-    if (this.ejecutar(() => this.foro.editarComentario(id, this.comentarioEditado.value), 'Comentario actualizado')) {
-      this.editandoId.set(null);
-    }
+    this.ejecutar(this.foro.editarComentario(id, this.comentarioEditado.value), 'Comentario actualizado', () => this.editandoId.set(null));
   }
 
   eliminarComentario(id: number): void {
     if (confirm('¿Eliminar este comentario?')) {
-      this.ejecutar(() => this.foro.eliminarComentario(id), 'Comentario eliminado');
+      this.ejecutar(this.foro.eliminarComentario(id), 'Comentario eliminado');
     }
   }
 
   eliminarTema(id: number): void {
     if (confirm('¿Eliminar este tema y todos sus comentarios?')) {
-      if (this.ejecutar(() => this.foro.eliminarTema(id), '')) {
-        this.router.navigate(['/temas']);
-      }
+      this.ejecutar(this.foro.eliminarTema(id), 'Tema eliminado', () => this.router.navigate(['/temas']));
     }
   }
 
@@ -101,27 +97,24 @@ export class TemaDetalle {
       this.motivoReporte.markAsTouched();
       return;
     }
-    if (this.ejecutar(() => this.moderacion.reportar(objetivo.tipo, objetivo.id, this.motivoReporte.value),
-      'Gracias, un administrador revisará tu reporte')) {
-      this.reportando.set(null);
-    }
+    this.ejecutar(this.moderacion.reportar(objetivo.tipo, objetivo.id, this.motivoReporte.value),
+      'Gracias, un administrador revisará tu reporte', () => this.reportando.set(null));
   }
 
   esAutor(usuarioId: number): boolean {
     return this.auth.usuarioActual?.id === usuarioId;
   }
 
-  // Muestra el resultado y devuelve si la operacion se pudo realizar
-  private ejecutar(accion: () => void, exito: string): boolean {
+  // Llama a la API, muestra el resultado y ejecuta alTerminar si la operacion se realizo
+  private ejecutar(peticion: Observable<unknown>, exito: string, alTerminar?: () => void): void {
     this.error.set('');
     this.mensaje.set('');
-    try {
-      accion();
-      this.mensaje.set(exito);
-      return true;
-    } catch (e) {
-      this.error.set((e as Error).message);
-      return false;
-    }
+    peticion.subscribe({
+      next: () => {
+        this.mensaje.set(exito);
+        alTerminar?.();
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 }

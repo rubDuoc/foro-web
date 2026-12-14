@@ -1,7 +1,8 @@
-import { Injectable } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { BehaviorSubject, Observable, map, tap } from 'rxjs';
 
-import { USUARIOS } from '../data/datos-iniciales';
+import { environment } from '../../environments/environment';
 import { Rol, Usuario } from '../models/foro.models';
 
 export interface DatosUsuario {
@@ -11,119 +12,93 @@ export interface DatosUsuario {
   password?: string;
 }
 
-// MODELO (MVC): usuarios guardados en un arreglo. Observer: usuarios$ notifica cada cambio.
+export interface CodigoRecuperacion {
+  mensaje: string;
+  codigo: string;
+  minutosValidez: number;
+}
+
+// MODELO (MVC): usuarios de user-service. Observer: usuarios$ notifica cada vez que la lista cambia.
 @Injectable({ providedIn: 'root' })
 export class UsuarioService {
-  private readonly usuariosSubject = new BehaviorSubject<Usuario[]>(structuredClone(USUARIOS));
+  private readonly http = inject(HttpClient);
+  private readonly url = `${environment.apiUsuarios}/usuarios`;
+
+  private readonly usuariosSubject = new BehaviorSubject<Usuario[]>([]);
   readonly usuarios$ = this.usuariosSubject.asObservable();
 
-  // Codigos de recuperacion de contraseña por correo (simulacion del envio de correo)
-  private readonly codigos = new Map<string, string>();
+  constructor() {
+    this.cargar();
+  }
 
-  private get usuarios(): Usuario[] {
-    return this.usuariosSubject.value;
+  // GET /api/usuarios: la lista se usa para mostrar autores y validar nombres y correos repetidos
+  cargar(): void {
+    this.http.get<Usuario[]>(this.url).subscribe({
+      next: (usuarios) => this.usuariosSubject.next(usuarios),
+      error: () => this.usuariosSubject.next([]),
+    });
   }
 
   obtener(id: number): Usuario | undefined {
-    return this.usuarios.find((u) => u.id === id);
+    return this.usuariosSubject.value.find((u) => u.id === id);
   }
 
   nombreDe(id: number): string {
     return this.obtener(id)?.username ?? 'usuario eliminado';
   }
 
-  buscarPorCredenciales(username: string, password: string): Usuario | undefined {
-    return this.usuarios.find((u) => u.username === username && u.password === password);
-  }
-
   usernameDisponible(username: string, exceptoId?: number): boolean {
-    return !this.usuarios.some((u) => u.username.toLowerCase() === username.toLowerCase() && u.id !== exceptoId);
+    return !this.usuariosSubject.value.some((u) => u.username.toLowerCase() === username.toLowerCase() && u.id !== exceptoId);
   }
 
   emailDisponible(email: string, exceptoId?: number): boolean {
-    return !this.usuarios.some((u) => u.email.toLowerCase() === email.toLowerCase() && u.id !== exceptoId);
+    return !this.usuariosSubject.value.some((u) => u.email.toLowerCase() === email.toLowerCase() && u.id !== exceptoId);
   }
 
-  // Registro publico: siempre con rol USUARIO
-  registrar(datos: DatosUsuario): Usuario {
-    this.validarUnicos(datos);
-    const nuevo: Usuario = {
-      id: this.siguienteId(),
-      nombre: datos.nombre.trim(),
-      username: datos.username.trim(),
-      email: datos.email.trim().toLowerCase(),
-      password: datos.password ?? '',
-      rol: 'USUARIO',
-      fechaRegistro: new Date().toISOString(),
-    };
-    this.usuariosSubject.next([...this.usuarios, nuevo]);
-    return nuevo;
+  // Registro publico: user-service lo crea siempre con rol USUARIO
+  registrar(datos: DatosUsuario): Observable<Usuario> {
+    return this.http.post<Usuario>(this.url, this.limpiar(datos)).pipe(tap(() => this.cargar()));
   }
 
   // El propio usuario edita su perfil; la contraseña solo cambia si se envia una nueva
-  actualizarPerfil(id: number, datos: DatosUsuario): void {
-    this.validarUnicos(datos, id);
-    this.reemplazar(id, (u) => ({
-      ...u,
+  actualizarPerfil(id: number, datos: DatosUsuario): Observable<Usuario> {
+    return this.http.put<Usuario>(`${this.url}/${id}`, this.limpiar(datos)).pipe(tap(() => this.cargar()));
+  }
+
+  // Verifica la contraseña actual con el login de user-service (sin cambiar la sesion)
+  verificarPassword(username: string, password: string): Observable<boolean> {
+    return this.http.post<Usuario>(`${this.url}/login`, { username, password }).pipe(map(() => true));
+  }
+
+  // Solo ADMIN (user-service lo valida con el header X-Usuario-Id)
+  cambiarRol(usuario: Usuario, rol: Rol): Observable<Usuario> {
+    const { username, email, nombre } = usuario;
+    return this.http.put<Usuario>(`${this.url}/${usuario.id}`, { username, email, nombre, rol }).pipe(tap(() => this.cargar()));
+  }
+
+  eliminar(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.url}/${id}`).pipe(tap(() => this.cargar()));
+  }
+
+  // Recuperar contraseña, paso 1: user-service genera un codigo de 6 digitos para el correo
+  solicitarCodigo(email: string): Observable<CodigoRecuperacion> {
+    return this.http.post<CodigoRecuperacion>(`${this.url}/recuperar`, { email: email.trim().toLowerCase() });
+  }
+
+  // Paso 2: con el codigo vigente se guarda la nueva contraseña
+  restablecerPassword(email: string, codigo: string, password: string): Observable<void> {
+    return this.http.post<void>(`${this.url}/restablecer`, { email: email.trim().toLowerCase(), codigo: codigo.trim(), password });
+  }
+
+  private limpiar(datos: DatosUsuario): DatosUsuario {
+    const limpio: DatosUsuario = {
       nombre: datos.nombre.trim(),
       username: datos.username.trim(),
       email: datos.email.trim().toLowerCase(),
-      password: datos.password ? datos.password : u.password,
-    }));
-  }
-
-  verificarPassword(id: number, password: string): boolean {
-    return this.obtener(id)?.password === password;
-  }
-
-  // Solo ADMIN (lo valida el componente de administracion con el guard de rol)
-  cambiarRol(id: number, rol: Rol): void {
-    this.reemplazar(id, (u) => ({ ...u, rol }));
-  }
-
-  eliminar(id: number): void {
-    this.usuariosSubject.next(this.usuarios.filter((u) => u.id !== id));
-  }
-
-  // Recuperar contraseña, paso 1: genera un codigo de 6 digitos para el correo (se muestra en pantalla)
-  generarCodigoRecuperacion(email: string): string | null {
-    const usuario = this.usuarios.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    if (!usuario) {
-      return null;
+    };
+    if (datos.password) {
+      limpio.password = datos.password;
     }
-    const codigo = String(Math.floor(100000 + Math.random() * 900000));
-    this.codigos.set(usuario.email, codigo);
-    return codigo;
-  }
-
-  // Paso 2: si el codigo coincide, se guarda la nueva contraseña
-  restablecerPassword(email: string, codigo: string, nueva: string): boolean {
-    const clave = email.trim().toLowerCase();
-    if (this.codigos.get(clave) !== codigo.trim()) {
-      return false;
-    }
-    this.codigos.delete(clave);
-    const usuario = this.usuarios.find((u) => u.email === clave);
-    if (usuario) {
-      this.reemplazar(usuario.id, (u) => ({ ...u, password: nueva }));
-    }
-    return true;
-  }
-
-  private validarUnicos(datos: DatosUsuario, exceptoId?: number): void {
-    if (!this.usernameDisponible(datos.username, exceptoId)) {
-      throw new Error(`El nombre de usuario "${datos.username}" ya esta registrado`);
-    }
-    if (!this.emailDisponible(datos.email, exceptoId)) {
-      throw new Error(`El correo "${datos.email}" ya esta registrado`);
-    }
-  }
-
-  private reemplazar(id: number, cambio: (u: Usuario) => Usuario): void {
-    this.usuariosSubject.next(this.usuarios.map((u) => (u.id === id ? cambio(u) : u)));
-  }
-
-  private siguienteId(): number {
-    return Math.max(0, ...this.usuarios.map((u) => u.id)) + 1;
+    return limpio;
   }
 }

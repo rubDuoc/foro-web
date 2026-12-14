@@ -1,10 +1,11 @@
 import { AsyncPipe, DatePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { combineLatest, map } from 'rxjs';
+import { Observable } from 'rxjs';
 
 import { Reporte, TipoAccion, TipoContenido } from '../../../models/foro.models';
+import { mensajeError } from '../../../services/api-error';
 import { ForoService } from '../../../services/foro.service';
 import { ModeracionService } from '../../../services/moderacion.service';
 import { UsuarioService } from '../../../services/usuario.service';
@@ -12,13 +13,13 @@ import { sinEspaciosVacios } from '../../../validators/foro.validators';
 
 type Pestana = 'cola' | 'baneados' | 'historial';
 
-// CONTROLADOR (MVC): panel del administrador para gestionar reportes y contenido (solo ADMIN, por adminGuard)
+// CONTROLADOR (MVC): panel del administrador para gestionar reportes y contenido con moderation-service (solo ADMIN)
 @Component({
   selector: 'app-moderacion',
   imports: [AsyncPipe, DatePipe, ReactiveFormsModule, RouterLink],
   templateUrl: './moderacion.html',
 })
-export class Moderacion {
+export class Moderacion implements OnInit {
   private readonly moderacion = inject(ModeracionService);
   private readonly foro = inject(ForoService);
   protected readonly usuarios = inject(UsuarioService);
@@ -36,12 +37,11 @@ export class Moderacion {
   // Observer: la cola, los baneados y el historial se actualizan solos despues de cada accion
   protected readonly pendientes$ = this.moderacion.pendientes$;
   protected readonly historial$ = this.moderacion.historial$;
-  protected readonly baneados$ = combineLatest([this.foro.temas$, this.foro.comentarios$]).pipe(
-    map(([temas, comentarios]) => [
-      ...temas.filter((t) => t.baneado).map((t) => ({ tipo: 'TEMA' as TipoContenido, id: t.id, texto: t.titulo, autorId: t.usuarioId, motivo: t.motivoBaneo })),
-      ...comentarios.filter((c) => c.baneado).map((c) => ({ tipo: 'COMENTARIO' as TipoContenido, id: c.id, texto: c.contenido, autorId: c.usuarioId, motivo: c.motivoBaneo })),
-    ]),
-  );
+  protected readonly baneados$ = this.moderacion.baneados$;
+
+  ngOnInit(): void {
+    this.moderacion.cargarAdmin().subscribe({ error: (e) => this.error.set(mensajeError(e)) });
+  }
 
   abrir(reporte: Reporte, accion: TipoAccion): void {
     this.accionAbierta.set({ reporte, accion });
@@ -56,15 +56,15 @@ export class Moderacion {
     }
     const { reporte, accion } = abierta;
     this.ejecutar(
-      () => this.moderacion.moderar(accion, reporte.tipoContenido, reporte.contenidoId, this.motivo.value, reporte.id),
+      this.moderacion.moderar(accion, reporte.tipoContenido, reporte.contenidoId, this.motivo.value, reporte.id),
       accion === 'BANEAR' ? 'Contenido baneado: ya no se muestra en el foro' : 'Reporte descartado',
+      () => this.accionAbierta.set(null),
     );
-    this.accionAbierta.set(null);
   }
 
   desbanear(tipo: TipoContenido, id: number): void {
     if (confirm('¿Volver a publicar este contenido?')) {
-      this.ejecutar(() => this.moderacion.moderar('DESBANEAR', tipo, id, 'Revision del administrador'), 'Contenido desbaneado');
+      this.ejecutar(this.moderacion.moderar('DESBANEAR', tipo, id, 'Revision del administrador'), 'Contenido desbaneado');
     }
   }
 
@@ -76,14 +76,15 @@ export class Moderacion {
     return accion === 'BANEAR' ? 'text-bg-danger' : accion === 'DESBANEAR' ? 'text-bg-success' : 'text-bg-secondary';
   }
 
-  private ejecutar(accion: () => void, exito: string): void {
+  private ejecutar(peticion: Observable<unknown>, exito: string, alTerminar?: () => void): void {
     this.mensaje.set('');
     this.error.set('');
-    try {
-      accion();
-      this.mensaje.set(exito);
-    } catch (e) {
-      this.error.set((e as Error).message);
-    }
+    peticion.subscribe({
+      next: () => {
+        this.mensaje.set(exito);
+        alTerminar?.();
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 }
