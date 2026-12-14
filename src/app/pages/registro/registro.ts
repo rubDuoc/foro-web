@@ -3,10 +3,11 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Va
 import { Router, RouterLink } from '@angular/router';
 
 import { PasswordReglas } from '../../layout/password-reglas';
+import { mensajeError } from '../../services/api-error';
 import { UsuarioService } from '../../services/usuario.service';
 import { camposIguales, passwordSegura, sinEspaciosVacios, soloLetras } from '../../validators/foro.validators';
 
-// CONTROLADOR (MVC): registro de usuarios (siempre con rol USUARIO, igual que user-service)
+// CONTROLADOR (MVC): registro de usuarios en user-service (siempre con rol USUARIO)
 @Component({
   selector: 'app-registro',
   imports: [ReactiveFormsModule, RouterLink, PasswordReglas],
@@ -43,13 +44,11 @@ export class Registro {
       this.form.markAllAsTouched();
       return;
     }
-    try {
-      const { nombre, username, email, password } = this.form.getRawValue();
-      this.usuarios.registrar({ nombre, username, email, password });
-      this.router.navigate(['/login'], { queryParams: { registrado: 1 } });
-    } catch (e) {
-      this.error.set((e as Error).message);
-    }
+    const { nombre, username, email, password } = this.form.getRawValue();
+    this.usuarios.registrar({ nombre, username, email, password }).subscribe({
+      next: () => this.router.navigate(['/login'], { queryParams: { registrado: 1 } }),
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 
   invalido(campo: string): boolean {

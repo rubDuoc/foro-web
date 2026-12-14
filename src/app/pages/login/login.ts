@@ -2,9 +2,10 @@ import { Component, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
+import { mensajeError } from '../../services/api-error';
 import { AuthService } from '../../services/auth.service';
 
-// CONTROLADOR (MVC): inicio de sesion
+// CONTROLADOR (MVC): inicio de sesion contra user-service
 @Component({
   selector: 'app-login',
   imports: [ReactiveFormsModule, RouterLink],
@@ -23,6 +24,7 @@ export class Login {
 
   protected readonly error = signal('');
   protected readonly verPassword = signal(false);
+  protected readonly enviando = signal(false);
 
   protected readonly form = this.fb.nonNullable.group({
     username: ['', [Validators.required, Validators.maxLength(30)]],
@@ -35,13 +37,16 @@ export class Login {
       return;
     }
     const { username, password } = this.form.getRawValue();
-    if (this.auth.login(username, password)) {
-      this.router.navigateByUrl(this.volver() || '/');
-    } else {
-      // Mismo mensaje si el usuario no existe o si la contraseña es incorrecta
-      this.error.set('Usuario o contraseña incorrectos');
-      this.form.controls.password.reset();
-    }
+    this.enviando.set(true);
+    this.auth.login(username, password).subscribe({
+      next: () => this.router.navigateByUrl(this.volver() || '/'),
+      error: (e) => {
+        this.enviando.set(false);
+        // 401: mismo mensaje si el usuario no existe o si la contraseña es incorrecta
+        this.error.set(e?.status === 401 ? 'Usuario o contraseña incorrectos' : mensajeError(e));
+        this.form.controls.password.reset();
+      },
+    });
   }
 
   invalido(campo: 'username' | 'password'): boolean {

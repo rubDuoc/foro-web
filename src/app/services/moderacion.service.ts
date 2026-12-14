@@ -1,87 +1,97 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, map } from 'rxjs';
+import { BehaviorSubject, Observable, forkJoin, map, tap } from 'rxjs';
 
-import { MODERACIONES, REPORTES } from '../data/datos-iniciales';
+import { environment } from '../../environments/environment';
 import { Moderacion, Reporte, TipoAccion, TipoContenido } from '../models/foro.models';
-import { AuthService } from './auth.service';
 import { ForoService } from './foro.service';
 
-// MODELO (MVC): reportes e historial de moderacion en arreglos (igual que moderation-service).
-// Observer: la cola del admin y "mis reportes" se actualizan solas al reportar o moderar.
+export interface ContenidoBaneado {
+  tipo: TipoContenido;
+  id: number;
+  texto: string;
+  motivo: string;
+  fecha: string;
+}
+
+// MODELO (MVC): reportes e historial de moderacion de moderation-service.
+// Observer: la cola del admin y el historial se actualizan solos despues de cada accion.
 @Injectable({ providedIn: 'root' })
 export class ModeracionService {
-  private readonly auth = inject(AuthService);
+  private readonly http = inject(HttpClient);
   private readonly foro = inject(ForoService);
+  private readonly url = environment.apiModeracion;
 
-  private readonly reportesSubject = new BehaviorSubject<Reporte[]>(structuredClone(REPORTES));
-  private readonly moderacionesSubject = new BehaviorSubject<Moderacion[]>(structuredClone(MODERACIONES));
+  private readonly reportesSubject = new BehaviorSubject<Reporte[]>([]);
+  private readonly moderacionesSubject = new BehaviorSubject<Moderacion[]>([]);
 
   readonly reportes$ = this.reportesSubject.asObservable();
   readonly pendientes$ = this.reportes$.pipe(map((rs) => rs.filter((r) => r.estado === 'PENDIENTE')));
-  readonly historial$ = this.moderacionesSubject.asObservable().pipe(
-    map((ms) => [...ms].sort((a, b) => b.fecha.localeCompare(a.fecha))),
+  readonly historial$ = this.moderacionesSubject.pipe(map((ms) => [...ms].sort((a, b) => b.fecha.localeCompare(a.fecha))));
+
+  // Contenido cuya ultima accion en el historial es BANEAR (forum-service no publica lo baneado)
+  readonly baneados$ = this.historial$.pipe(
+    map((historial) => {
+      const ultimas = new Map<string, Moderacion>();
+      historial
+        .filter((m) => m.accion !== 'DESCARTAR')
+        .forEach((m) => {
+          const clave = `${m.tipoContenido}-${m.contenidoId}`;
+          if (!ultimas.has(clave)) {
+            ultimas.set(clave, m);
+          }
+        });
+      return [...ultimas.values()]
+        .filter((m) => m.accion === 'BANEAR')
+        .map((m): ContenidoBaneado => ({
+          tipo: m.tipoContenido,
+          id: m.contenidoId,
+          texto: this.extractoDe(m.tipoContenido, m.contenidoId),
+          motivo: m.motivo,
+          fecha: m.fecha,
+        }));
+    }),
   );
 
-  reportesDeUsuario$(usuarioId: number) {
-    return this.reportes$.pipe(map((rs) => rs.filter((r) => r.usuarioId === usuarioId)));
+  // Solo ADMIN: todos los reportes y el historial de moderacion
+  cargarAdmin(): Observable<void> {
+    return forkJoin({
+      reportes: this.http.get<Reporte[]>(`${this.url}/reportes`),
+      historial: this.http.get<Moderacion[]>(`${this.url}/moderaciones`),
+    }).pipe(
+      tap(({ reportes, historial }) => {
+        this.reportesSubject.next(reportes);
+        this.moderacionesSubject.next(historial);
+      }),
+      map(() => undefined),
+    );
   }
 
-  // Cualquier usuario reporta un tema o comentario
-  reportar(tipo: TipoContenido, contenidoId: number, motivo: string): void {
-    const actual = this.auth.usuarioActual;
-    if (!actual) {
-      throw new Error('Debes iniciar sesion para reportar');
-    }
-    if (!this.foro.existeVisible(tipo, contenidoId)) {
-      throw new Error('El contenido no existe');
-    }
-    const lista = this.reportesSubject.value;
-    if (lista.some((r) => r.usuarioId === actual.id && r.tipoContenido === tipo && r.contenidoId === contenidoId && r.estado === 'PENDIENTE')) {
-      throw new Error('Ya reportaste este contenido y esta pendiente de revision');
-    }
-    this.reportesSubject.next([
-      ...lista,
-      {
-        id: this.siguienteId(lista),
-        tipoContenido: tipo,
-        contenidoId,
-        usuarioId: actual.id,
-        motivo: motivo.trim(),
-        extracto: (this.foro.textoDe(tipo, contenidoId) ?? '').slice(0, 500),
-        estado: 'PENDIENTE',
-        fechaReporte: new Date().toISOString(),
-      },
-    ]);
+  // Reportes enviados por un usuario (el propio usuario o un ADMIN)
+  reportesDeUsuario(usuarioId: number): Observable<Reporte[]> {
+    return this.http.get<Reporte[]>(`${this.url}/reportes/usuario/${usuarioId}`);
+  }
+
+  // Cualquier usuario con sesion reporta un tema o comentario
+  reportar(tipo: TipoContenido, contenidoId: number, motivo: string): Observable<Reporte> {
+    return this.http.post<Reporte>(`${this.url}/reportes`, { tipoContenido: tipo, contenidoId, motivo: motivo.trim() });
   }
 
   // Solo ADMIN: BANEAR (oculta el contenido y resuelve sus reportes), DESBANEAR o DESCARTAR un reporte
-  moderar(accion: TipoAccion, tipo: TipoContenido, contenidoId: number, motivo: string, reporteId?: number): void {
-    const admin = this.auth.usuarioActual;
-    if (!admin || admin.rol !== 'ADMIN') {
-      throw new Error('Esta operacion requiere rol ADMIN');
-    }
-    const ahora = new Date().toISOString();
-    if (accion === 'BANEAR' || accion === 'DESBANEAR') {
-      this.foro.moderar(tipo, contenidoId, accion === 'BANEAR', motivo);
-    }
-    this.reportesSubject.next(
-      this.reportesSubject.value.map((r) => {
-        const resuelveTodos = accion === 'BANEAR' && r.tipoContenido === tipo && r.contenidoId === contenidoId;
-        const descartaEste = accion === 'DESCARTAR' && r.id === reporteId;
-        if (r.estado === 'PENDIENTE' && (resuelveTodos || descartaEste)) {
-          return { ...r, estado: accion === 'BANEAR' ? 'RESUELTO' : 'DESCARTADO', fechaResolucion: ahora };
-        }
-        return r;
+  moderar(accion: TipoAccion, tipo: TipoContenido, contenidoId: number, motivo: string, reporteId?: number): Observable<Moderacion> {
+    const cuerpo = reporteId
+      ? { accion, reporteId, motivo: motivo.trim() }
+      : { accion, tipoContenido: tipo, contenidoId, motivo: motivo.trim() };
+    return this.http.post<Moderacion>(`${this.url}/moderaciones`, cuerpo).pipe(
+      tap(() => {
+        this.cargarAdmin().subscribe();
+        this.foro.cargar();
       }),
     );
-    const historial = this.moderacionesSubject.value;
-    this.moderacionesSubject.next([
-      ...historial,
-      { id: this.siguienteId(historial), tipoContenido: tipo, contenidoId, accion, adminId: admin.id, motivo: motivo.trim(), reporteId, fecha: ahora },
-    ]);
   }
 
-  private siguienteId(lista: { id: number }[]): number {
-    return Math.max(0, ...lista.map((x) => x.id)) + 1;
+  private extractoDe(tipo: TipoContenido, id: number): string {
+    const reporte = this.reportesSubject.value.find((r) => r.tipoContenido === tipo && r.contenidoId === id);
+    return reporte?.extracto ?? 'Contenido sin reportes asociados';
   }
 }

@@ -44,7 +44,7 @@ export class Temas {
   );
 
   cambiarCategoria(valor: string): void {
-    this.router.navigate(['/temas'], { queryParams: { categoria: valor || null } });
+    void this.router.navigate(['/temas'], { queryParams: { categoria: valor || null } });
   }
 
   nombreCategoria(id: number | string | undefined): string {

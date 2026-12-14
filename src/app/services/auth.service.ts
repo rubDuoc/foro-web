@@ -1,16 +1,18 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, map } from 'rxjs';
+import { BehaviorSubject, Observable, map, tap } from 'rxjs';
 
+import { environment } from '../../environments/environment';
 import { Usuario } from '../models/foro.models';
-import { UsuarioService } from './usuario.service';
 
 const CLAVE_SESION = 'foro-conecta-sesion';
 
-// Sesion del usuario. Patron Observer: usuario$ notifica a la barra de navegacion, los guards
-// y las paginas cada vez que alguien inicia o cierra sesion. Singleton: providedIn 'root'.
+// Sesion del usuario. El login se valida en user-service (POST /api/usuarios/login).
+// Patron Observer: usuario$ notifica a la barra de navegacion, los guards y las paginas
+// cada vez que alguien inicia o cierra sesion. Singleton: providedIn 'root'.
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private readonly usuarioService = inject(UsuarioService);
+  private readonly http = inject(HttpClient);
   private readonly usuarioSubject = new BehaviorSubject<Usuario | null>(this.restaurarSesion());
 
   readonly usuario$ = this.usuarioSubject.asObservable();
@@ -28,14 +30,11 @@ export class AuthService {
     return this.usuarioSubject.value?.rol === 'ADMIN';
   }
 
-  // Devuelve false si el usuario o la contraseña no coinciden (mismo mensaje en ambos casos)
-  login(username: string, password: string): boolean {
-    const usuario = this.usuarioService.buscarPorCredenciales(username.trim(), password);
-    if (!usuario) {
-      return false;
-    }
-    this.guardarSesion(usuario);
-    return true;
+  // Responde 401 si el usuario o la contraseña no coinciden (mismo mensaje en ambos casos)
+  login(username: string, password: string): Observable<Usuario> {
+    return this.http
+      .post<Usuario>(`${environment.apiUsuarios}/usuarios/login`, { username: username.trim(), password })
+      .pipe(tap((usuario) => this.guardarSesion(usuario)));
   }
 
   logout(): void {
@@ -43,22 +42,21 @@ export class AuthService {
     this.usuarioSubject.next(null);
   }
 
-  // Refresca los datos de la sesion despues de editar el perfil
-  refrescar(): void {
-    const actual = this.usuarioSubject.value;
-    if (actual) {
-      const usuario = this.usuarioService.obtener(actual.id);
-      usuario ? this.guardarSesion(usuario) : this.logout();
-    }
+  // Actualiza los datos de la sesion despues de editar el perfil
+  actualizarSesion(usuario: Usuario): void {
+    this.guardarSesion(usuario);
   }
 
   private guardarSesion(usuario: Usuario): void {
-    sessionStorage.setItem(CLAVE_SESION, String(usuario.id));
+    sessionStorage.setItem(CLAVE_SESION, JSON.stringify(usuario));
     this.usuarioSubject.next(usuario);
   }
 
   private restaurarSesion(): Usuario | null {
-    const id = Number(sessionStorage.getItem(CLAVE_SESION));
-    return id ? (this.usuarioService.obtener(id) ?? null) : null;
+    try {
+      return JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? 'null') as Usuario | null;
+    } catch {
+      return null;
+    }
   }
 }

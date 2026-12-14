@@ -1,13 +1,14 @@
 import { AsyncPipe, DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { combineLatest, map, startWith } from 'rxjs';
+import { Observable, combineLatest, map, startWith } from 'rxjs';
 
 import { Rol, Usuario } from '../../../models/foro.models';
+import { mensajeError } from '../../../services/api-error';
 import { AuthService } from '../../../services/auth.service';
 import { UsuarioService } from '../../../services/usuario.service';
 
-// CONTROLADOR (MVC): gestion de usuarios por el administrador (cambiar rol y eliminar)
+// CONTROLADOR (MVC): gestion de usuarios por el administrador en user-service (cambiar rol y eliminar)
 @Component({
   selector: 'app-usuarios',
   imports: [AsyncPipe, DatePipe, ReactiveFormsModule],
@@ -19,6 +20,7 @@ export class Usuarios {
 
   protected readonly busqueda = new FormControl('', { nonNullable: true });
   protected readonly mensaje = signal('');
+  protected readonly error = signal('');
 
   protected readonly usuarios$ = combineLatest([
     this.usuarioService.usuarios$,
@@ -35,14 +37,24 @@ export class Usuarios {
   }
 
   cambiarRol(usuario: Usuario, rol: string): void {
-    this.usuarioService.cambiarRol(usuario.id, rol as Rol);
-    this.mensaje.set(`${usuario.username} ahora tiene rol ${rol}`);
+    this.ejecutar(this.usuarioService.cambiarRol(usuario, rol as Rol), `${usuario.username} ahora tiene rol ${rol}`);
   }
 
   eliminar(usuario: Usuario): void {
     if (confirm(`¿Eliminar al usuario ${usuario.username}?`)) {
-      this.usuarioService.eliminar(usuario.id);
-      this.mensaje.set(`Usuario ${usuario.username} eliminado`);
+      this.ejecutar(this.usuarioService.eliminar(usuario.id), `Usuario ${usuario.username} eliminado`);
     }
+  }
+
+  private ejecutar(peticion: Observable<unknown>, exito: string, alTerminar?: () => void): void {
+    this.mensaje.set('');
+    this.error.set('');
+    peticion.subscribe({
+      next: () => {
+        this.mensaje.set(exito);
+        alTerminar?.();
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 }

@@ -3,11 +3,12 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
 import { PasswordReglas } from '../../layout/password-reglas';
+import { mensajeError } from '../../services/api-error';
 import { UsuarioService } from '../../services/usuario.service';
 import { camposIguales, passwordSegura } from '../../validators/foro.validators';
 
-// CONTROLADOR (MVC): recuperar contraseña en dos pasos.
-// 1) Se ingresa el correo y se "envia" un codigo (como no hay servidor de correo, se muestra en pantalla).
+// CONTROLADOR (MVC): recuperar contraseña en dos pasos con user-service.
+// 1) Se ingresa el correo y user-service genera un codigo (como no hay servidor de correo, se muestra en pantalla).
 // 2) Con el codigo se define una nueva contraseña que cumple las reglas de seguridad.
 @Component({
   selector: 'app-recuperar',
@@ -41,14 +42,14 @@ export class Recuperar {
       this.formCorreo.markAllAsTouched();
       return;
     }
-    const codigo = this.usuarios.generarCodigoRecuperacion(this.formCorreo.controls.email.value);
-    if (!codigo) {
-      this.error.set('No existe una cuenta con ese correo');
-      return;
-    }
-    this.error.set('');
-    this.codigoEnviado.set(codigo);
-    this.paso.set(2);
+    this.usuarios.solicitarCodigo(this.formCorreo.controls.email.value).subscribe({
+      next: (respuesta) => {
+        this.error.set('');
+        this.codigoEnviado.set(respuesta.codigo);
+        this.paso.set(2);
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 
   restablecer(): void {
@@ -57,11 +58,10 @@ export class Recuperar {
       return;
     }
     const { codigo, password } = this.formNueva.getRawValue();
-    if (this.usuarios.restablecerPassword(this.formCorreo.controls.email.value, codigo, password)) {
-      this.router.navigate(['/login'], { queryParams: { recuperada: 1 } });
-    } else {
-      this.error.set('El código ingresado no es correcto');
-    }
+    this.usuarios.restablecerPassword(this.formCorreo.controls.email.value, codigo, password).subscribe({
+      next: () => this.router.navigate(['/login'], { queryParams: { recuperada: 1 } }),
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 
   invalido(form: 'correo' | 'nueva', campo: string): boolean {

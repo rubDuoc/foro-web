@@ -1,9 +1,11 @@
 import { AsyncPipe, DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { switchMap } from 'rxjs';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { PasswordReglas } from '../../layout/password-reglas';
+import { mensajeError } from '../../services/api-error';
 import { AuthService } from '../../services/auth.service';
 import { ForoService } from '../../services/foro.service';
 import { ModeracionService } from '../../services/moderacion.service';
@@ -25,7 +27,7 @@ export class Perfil implements OnInit {
 
   private readonly yo = this.auth.usuarioActual!;
   protected readonly misTemas$ = this.foro.temasDeUsuario$(this.yo.id);
-  protected readonly misReportes$ = this.moderacion.reportesDeUsuario$(this.yo.id);
+  protected readonly misReportes$ = this.moderacion.reportesDeUsuario(this.yo.id);
 
   protected readonly mensaje = signal('');
   protected readonly error = signal('');
@@ -64,13 +66,13 @@ export class Perfil implements OnInit {
       this.datos.markAllAsTouched();
       return;
     }
-    try {
-      this.usuarios.actualizarPerfil(this.yo.id, this.datos.getRawValue());
-      this.auth.refrescar();
-      this.mensaje.set('Datos del perfil actualizados');
-    } catch (e) {
-      this.error.set((e as Error).message);
-    }
+    this.usuarios.actualizarPerfil(this.yo.id, this.datos.getRawValue()).subscribe({
+      next: (usuario) => {
+        this.auth.actualizarSesion(usuario);
+        this.mensaje.set('Datos del perfil actualizados');
+      },
+      error: (e) => this.error.set(mensajeError(e)),
+    });
   }
 
   cambiarPassword(): void {
@@ -81,14 +83,18 @@ export class Perfil implements OnInit {
       return;
     }
     const { actual, nueva } = this.clave.getRawValue();
-    if (!this.usuarios.verificarPassword(this.yo.id, actual)) {
-      this.errorPassword.set('La contraseña actual no es correcta');
-      return;
-    }
     const usuario = this.auth.usuarioActual!;
-    this.usuarios.actualizarPerfil(this.yo.id, { ...usuario, password: nueva });
-    this.clave.reset();
-    this.mensajePassword.set('Contraseña actualizada');
+    // Primero se verifica la contraseña actual (login en user-service) y luego se guarda la nueva
+    this.usuarios
+      .verificarPassword(usuario.username, actual)
+      .pipe(switchMap(() => this.usuarios.actualizarPerfil(usuario.id, { ...usuario, password: nueva })))
+      .subscribe({
+        next: () => {
+          this.clave.reset();
+          this.mensajePassword.set('Contraseña actualizada');
+        },
+        error: (e) => this.errorPassword.set(e?.status === 401 ? 'La contraseña actual no es correcta' : mensajeError(e)),
+      });
   }
 
   iniciales(nombre: string): string {

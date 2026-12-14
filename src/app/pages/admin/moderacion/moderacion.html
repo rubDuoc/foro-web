@@ -83,7 +83,7 @@
             <div class="tarjeta card p-3 h-100">
               <span class="badge text-bg-danger align-self-start mb-2">{{ item.tipo === 'TEMA' ? 'Tema' : 'Comentario' }} #{{ item.id }}</span>
               <p class="mb-1">{{ item.texto }}</p>
-              <small class="text-muted mb-3">Autor: {{ usuarios.nombreDe(item.autorId) }} · Motivo: {{ item.motivo || 'sin motivo' }}</small>
+              <small class="text-muted mb-3">Baneado el {{ item.fecha | date: 'dd-MM-yyyy' }} · Motivo: {{ item.motivo || 'sin motivo' }}</small>
               <button class="btn btn-outline-success btn-sm align-self-start mt-auto" type="button" (click)="desbanear(item.tipo, item.id)">
                 <i class="bi bi-arrow-counterclockwise"></i> Desbanear
               </button>

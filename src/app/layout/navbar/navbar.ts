@@ -19,7 +19,7 @@ export class Navbar {
 
   cerrarSesion(): void {
     this.auth.logout();
-    this.router.navigate(['/login'], { queryParams: { salida: 1 } });
+    void this.router.navigate(['/login'], { queryParams: { salida: 1 } });
   }
 
   iniciales(nombre: string): string {

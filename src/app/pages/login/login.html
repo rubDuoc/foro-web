@@ -46,7 +46,7 @@
       <div class="text-end mb-3">
         <a routerLink="/recuperar" class="small">¿Olvidaste tu contraseña?</a>
       </div>
-      <button type="submit" class="btn btn-primary w-100"><i class="bi bi-box-arrow-in-right"></i> Ingresar</button>
+      <button type="submit" class="btn btn-primary w-100" [disabled]="enviando()"><i class="bi bi-box-arrow-in-right"></i> Ingresar</button>
     </form>
 
     <p class="text-center mt-3">¿No tienes cuenta? <a routerLink="/registro">Regístrate</a></p>
