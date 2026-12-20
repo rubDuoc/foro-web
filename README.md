@@ -9,8 +9,21 @@ Consume las APIs REST de los tres microservicios (Spring Boot + Oracle Cloud) co
 | [forum-service](https://github.com/rubDuoc/forum-service) | `http://localhost:8084/api` | Categorías, temas, búsqueda y comentarios |
 | [moderation-service](https://github.com/rubDuoc/moderation-service) | `http://localhost:8085/api` | Reportes, banear/desbanear y historial de moderación |
 
-Las URLs están en `src/environments/environment.ts`. Un *interceptor* agrega el header `X-Usuario-Id`
-del usuario en sesión, con el que cada microservicio valida los privilegios del rol.
+Las URLs locales están en `src/environments/environment.ts` (`ng serve` y pruebas). El build de producción
+(`npm run build` y la imagen Docker) usa `src/environments/environment.prod.ts`, con las URLs públicas de los
+contenedores en el Cloud (Render):
+
+| Microservicio | URL pública |
+|---|---|
+| user-service | `https://foro-user-service-1-0.onrender.com/api` |
+| forum-service | `https://foro-forum-service-1-0.onrender.com/api` |
+| moderation-service | `https://foro-moderation-service-1-0.onrender.com/api` |
+
+Frontend en el Cloud: `https://foro-web-1-0.onrender.com`. Cada microservicio debe tener esa URL en su
+variable `CORS_ORIGENES`.
+
+Un *interceptor* agrega el header `X-Usuario-Id` del usuario en sesión, con el que cada microservicio valida
+los privilegios del rol.
 
 ## Tecnologías y diseño
 
