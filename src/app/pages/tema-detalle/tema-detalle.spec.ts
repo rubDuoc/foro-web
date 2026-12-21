@@ -53,6 +53,21 @@ describe('TemaDetalle', () => {
     expect(c.mensaje()).toBe('Comentario eliminado');
   });
 
+  it('el formulario de comentar publica sin recargar la pagina', async () => {
+    const { c, http, fixture, render } = await montar(TemaDetalle, JUAN, { id: '1' });
+    render();
+    const form = (fixture.nativeElement as HTMLElement).querySelector('form') as HTMLFormElement;
+    c.nuevoComentario.setValue('Comentario desde el formulario');
+    const envio = new Event('submit', { cancelable: true });
+    form.dispatchEvent(envio);
+    expect(envio.defaultPrevented).toBeTrue();
+    const peticion = http.expectOne(`${url}/temas/1/comentarios`);
+    expect(peticion.request.body).toEqual({ contenido: 'Comentario desde el formulario' });
+    peticion.flush(COMENTARIOS[1]);
+    responderCarga(http);
+    expect(c.mensaje()).toBe('Comentario publicado');
+  });
+
   it('el autor elimina su tema y vuelve a la lista', async () => {
     const { c, http, router } = await montar(TemaDetalle, MARIA, { id: '1' });
     spyOn(window, 'confirm').and.returnValue(true);
