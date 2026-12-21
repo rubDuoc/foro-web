@@ -87,7 +87,8 @@
         }
 
         @if (auth.usuario$ | async) {
-          <form class="tarjeta card p-3 mt-3" (ngSubmit)="comentar(tema.id)" novalidate>
+          <!-- (submit) con preventDefault: este formulario no usa [formGroup], asi que ngSubmit no se dispararia y el navegador recargaria la pagina -->
+          <form class="tarjeta card p-3 mt-3" (submit)="$event.preventDefault(); comentar(tema.id)" novalidate>
             <label for="nuevoComentario" class="form-label fw-semibold">Escribe un comentario</label>
             <textarea id="nuevoComentario" class="form-control" rows="3" maxlength="1000" [formControl]="nuevoComentario"
                       [class.is-invalid]="nuevoComentario.invalid && nuevoComentario.touched"
